@@ -16,6 +16,8 @@ import re
 import sys
 import tempfile
 
+from app_injected import is_app_injected  # 같은 폴더. 훅은 스크립트로 돌아 이 폴더가 경로에 있다
+
 
 def _config_path():
     data_dir = os.environ.get("CLAUDE_PLUGIN_DATA")
@@ -55,7 +57,7 @@ def main():
     if not isinstance(prompt, str):
         return
     prompt = prompt.strip()
-    if not prompt:
+    if not prompt or is_app_injected(prompt):
         return
 
     feedback = None

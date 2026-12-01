@@ -39,6 +39,19 @@ def test_noninteractive_entrypoint_is_silent():
     assert _call_raw(long_prompt, entrypoint="sdk-py") == ""
 
 
+def test_system_event_is_not_coached():
+    """앱이 끼워 넣은 백그라운드 작업 알림은 사용자 글이 아니라 코칭하지 않는다(2026-12-02 실측 오탐)."""
+    note = ("<task-notification>\n<task-id>b1</task-id>\n<status>failed</status>\n"
+            "<summary>Background command \"서버 켜기\" failed with exit code 1</summary>\n"
+            + "<output-file>/private/tmp/" + "x" * 300 + "</output-file>\n</task-notification>")
+    assert _call(note) == ""
+    assert _call("<side-sessions-event>" + "가" * 400) == ""
+    for head in ("Another Claude session sent a message while you were working:\n",
+                 "<system-reminder>\nThe session ", "Stop hook feedback:\n", "[Image: source: /tmp/a.png]\n"):
+        assert _call(head + "그리고 또한 그런데 근데 그래서 " + "가" * 400) == "", head
+    assert "배경 설명" in _call("가" * 400)  # 사람이 쓴 긴 글은 여전히 잡는다
+
+
 def test_clean_specific_request_stays_silent():
     out = _call("이 함수 리팩터해줘, 테스트 통과가 완료 기준")
     assert out == "", out

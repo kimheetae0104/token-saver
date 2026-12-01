@@ -14,6 +14,8 @@ import re
 import sys
 import tempfile
 
+from app_injected import is_app_injected  # 같은 폴더. 훅은 스크립트로 돌아 이 폴더가 경로에 있다
+
 ACTION_WORDS = (r"(만들|구현|개발|작성|추가|리팩터|고쳐|수정|바꿔|변경|설계|빌드|생성"
                 r"|강화|개선|향상|최적화|정리해|올려|늘려)")
 CONSTRAINT_WORDS = (r"(파일|모듈|디렉터리|폴더|전체|~까지|만\b|만큼|범위"
@@ -101,7 +103,7 @@ def main():
         write_flag_state(session_id, False)
         return
     prompt = prompt.strip()
-    if not prompt:
+    if not prompt or is_app_injected(prompt):
         write_flag_state(session_id, False)
         return
 
