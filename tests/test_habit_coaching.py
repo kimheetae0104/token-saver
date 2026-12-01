@@ -46,6 +46,9 @@ def test_system_event_is_not_coached():
             + "<output-file>/private/tmp/" + "x" * 300 + "</output-file>\n</task-notification>")
     assert _call(note) == ""
     assert _call("<side-sessions-event>" + "가" * 400) == ""
+    for head in ("Another Claude session sent a message while you were working:\n",
+                 "<system-reminder>\nThe session ", "Stop hook feedback:\n", "[Image: source: /tmp/a.png]\n"):
+        assert _call(head + "그리고 또한 그런데 근데 그래서 " + "가" * 400) == "", head
     assert "배경 설명" in _call("가" * 400)  # 사람이 쓴 긴 글은 여전히 잡는다
 
 
