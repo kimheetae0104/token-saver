@@ -44,6 +44,11 @@ def is_noninteractive():
     return os.environ.get("CLAUDE_CODE_ENTRYPOINT", "").startswith("sdk-")
 
 
+# 앱이 사용자 차례에 끼워 넣는 알림(백그라운드 작업 끝남·다른 세션 보고·CI 감시)은 사용자가
+# 쓴 글이 아니다. 길이 300자를 넘기 쉬워 "배경 설명 과다"로 사용자를 코칭하던 오탐(2026-12-02 실측).
+SYSTEM_EVENT = re.compile(r"<(task-notification|side-sessions-event|ci-monitor-event)\b")
+
+
 def main():
     if is_disabled() or is_noninteractive():
         return
@@ -55,7 +60,7 @@ def main():
     if not isinstance(prompt, str):
         return
     prompt = prompt.strip()
-    if not prompt:
+    if not prompt or SYSTEM_EVENT.match(prompt):
         return
 
     feedback = None
