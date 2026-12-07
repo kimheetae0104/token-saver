@@ -32,7 +32,8 @@ def test_app_injected_text_is_not_gated():
     """다른 세션 보고·훅 피드백은 사용자 요청이 아니라 되묻기 안내를 붙이지 않는다(2026-12-02 실측 30번 중 5번)."""
     assert _call("이거 고쳐") != ""  # 사람이 쓴 초단문은 여전히 잡는다
     for head in ("Another Claude session sent a message while you were working:\n이거 고쳐",
-                 "Stop hook feedback:\n이거 고쳐", "<task-notification>이거 고쳐</task-notification>"):
+                 "Stop hook feedback:\n이거 고쳐", "<task-notification>이거 고쳐</task-notification>",
+                 '<agent-message from="a1">\n[Subagent hand-back] 이거 고쳐\n</agent-message>'):
         assert _call(head) == "", head
 
 
