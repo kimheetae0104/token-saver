@@ -33,7 +33,8 @@ def test_app_injected_text_is_not_gated():
     assert _call("이거 고쳐") != ""  # 사람이 쓴 초단문은 여전히 잡는다
     for head in ("Another Claude session sent a message while you were working:\n이거 고쳐",
                  "Stop hook feedback:\n이거 고쳐", "<task-notification>이거 고쳐</task-notification>",
-                 '<agent-message from="a1">\n[Subagent hand-back] 이거 고쳐\n</agent-message>'):
+                 '<agent-message from="a1">\n[Subagent hand-back] 이거 고쳐\n</agent-message>',
+                 "<cross-session-message>이거 고쳐", '<scheduled-task name="a">이거 고쳐', "<bash-input>ls</bash-input>"):
         assert _call(head) == "", head
 
 
