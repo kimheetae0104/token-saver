@@ -47,7 +47,11 @@ def test_system_event_is_not_coached():
     assert _call(note) == ""
     assert _call("<side-sessions-event>" + "가" * 400) == ""
     for head in ("Another Claude session sent a message while you were working:\n",
-                 "<system-reminder>\nThe session ", "Stop hook feedback:\n", "[Image: source: /tmp/a.png]\n"):
+                 "<system-reminder>\nThe session ", "Stop hook feedback:\n", "[Image: source: /tmp/a.png]\n",
+                 # 2026-12-07 실측: 보조 에이전트 보고는 대화 기록엔 "Another Claude session sent"로 남지만
+                 # 훅에는 그 머리말 없이 <agent-message ...>로 들어온다. 12-06 뒤 헛발동 40건 중 30건.
+                 '<agent-message from="a73e48281bbf1346b">\n[Subagent hand-back] The text below ',
+                 "[Subagent hand-back] The text below is the final report "):
         assert _call(head + "그리고 또한 그런데 근데 그래서 " + "가" * 400) == "", head
     assert "배경 설명" in _call("가" * 400)  # 사람이 쓴 긴 글은 여전히 잡는다
 
