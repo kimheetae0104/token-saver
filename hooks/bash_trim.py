@@ -112,6 +112,16 @@ def main():
             tool_output = payload[field]
             break
 
+    # 실제 Claude Code는 tool_response를 도구 결과 객체로 넘긴다(2026-12-22 실측: 대화 기록의
+    # bash 결과 객체에 "stdout" 키). 문자열만 받던 0.3.22까지는 실사용에서 한 번도 줄이지
+    # 못했다(최근 14일 200줄 넘는 Bash 출력 434건, 절감 기록 0건). 객체면 "stdout"만 줄이고
+    # 나머지 키는 그대로 둔 같은 모양으로 돌려준다(공식 hooks 문서: updatedToolOutput은 도구
+    # 출력 모양과 맞아야 함).
+    container = None
+    if isinstance(tool_output, dict) and isinstance(tool_output.get("stdout"), str):
+        container = tool_output
+        tool_output = tool_output["stdout"]
+
     if not isinstance(tool_output, str):
         return allow()
 
@@ -138,6 +148,8 @@ def main():
     log_savings(payload.get("session_id"), "bash_trim",
                 estimate_tokens("\n".join(omitted_lines)))
     trimmed = "\n".join(head + [note] + tail)
+    if container is not None:
+        return rewrite(dict(container, stdout=trimmed))
     return rewrite(trimmed)
 
 

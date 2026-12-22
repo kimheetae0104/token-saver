@@ -166,6 +166,28 @@ def test_low_threshold_with_default_head_tail_falls_back_to_original():
         assert resp is None, resp
 
 
+
+def test_real_tool_response_object_is_trimmed_in_same_shape():
+    """실제 Claude Code는 tool_response에 결과 객체(stdout·stderr·interrupted·isImage)를
+    넘긴다. 0.3.22까지는 문자열만 받아 실사용에서 한 번도 줄이지 못했다(2026-12-22 실측)."""
+    obj = {"stdout": _lines(500), "stderr": "warn", "interrupted": False,
+           "isImage": False, "noOutputExpected": False}
+    with tempfile.TemporaryDirectory() as data_dir:
+        resp = _call(obj, field="tool_response", data_dir=data_dir)
+        assert resp is not None, "실제 모양 입력을 줄이지 않음"
+        out = resp["hookSpecificOutput"]["updatedToolOutput"]
+        assert isinstance(out, dict), out
+        assert set(out) == set(obj), out.keys()
+        assert out["stderr"] == "warn" and out["interrupted"] is False
+        assert "전체 500줄" in out["stdout"] and len(out["stdout"]) < len(obj["stdout"])
+        logs = os.listdir(os.path.join(data_dir, "token_savings"))
+        assert logs, "절감 기록 없음"
+
+
+def test_real_tool_response_object_short_passes_through():
+    obj = {"stdout": _lines(10), "stderr": "", "interrupted": False, "isImage": False}
+    assert _call(obj, field="tool_response") is None
+
 def main():
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     failed = 0

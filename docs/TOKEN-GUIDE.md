@@ -24,17 +24,17 @@
 | base input(비캐시) | 1.0× | |
 | 5분 cache write | 1.25× | 5분 TTL |
 | 1시간 cache write | 2.0× | 1시간 TTL |
-| cache read | 0.1× | 90% 할인 |
+| cache read | 0.1× (Opus/Sonnet 5.5·5.6은 0.05×, Fable/Mythos 5.1·5.2는 0.025×) | 90~97.5% 할인 |
 | output | 5× (= base×5) | 생성 토큰 |
 
 비용 함수:
 ```
-cost = input×b + cc_5m×b×1.25 + cc_1h×b×2 + cache_read×b×0.1 + output×b×5
+cost = input×b + cc_5m×b×1.25 + cc_1h×b×2 + cache_read×b×r + output×b×5
 ```
-모든 모델에서 배수가 일정 → **모델별 base input 단가 하나**만 알면 나머지는 파생.
+쓰기·출력 배수는 모든 모델에서 같지만 **캐시 읽기 배수 r은 모델 버전마다 다르다** → 단가는 (계열, 버전)으로 찾는다(`measure.py`의 `MODEL_PRICES`).
 
-**가격표(base input $/MTok, 2026-08; 런타임 재확인 권장)**: Haiku 4.5 $1 · Sonnet 5 $2(2026-09-01부터 $3)
-· Opus 4.5~5 $5 · Fable 5 $10.
+**가격표(base input $/MTok, 2026-12-22 [공식 pricing](https://platform.claude.com/docs/en/about-claude/pricing) 확인)**: Haiku 5.5 $0.10(요청 프롬프트 10만 토큰 초과 시 그 요청 전체 $0.50) · Haiku 4.5 $1
+· Sonnet 5~5.6 $2(2026-09-01 인상은 취소됨) · Sonnet 4.x $3 · Opus 5.5·5.6 $4 · Opus 4.5~5 $5 · Fable/Mythos 5.2 $8 · Fable 5·5.1 $10.
 
 **주의**: `usage.input_tokens`는 "마지막 캐시 브레이크포인트 이후 비캐시분"만 담는다.
 **총 입력 = input + cache_creation + cache_read** 를 반드시 합산.
