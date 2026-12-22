@@ -51,6 +51,14 @@
         ]
       }
     ],
+    "SessionStart": [
+      {
+        "matcher": "compact",
+        "hooks": [
+          { "type": "command", "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/read_guard.py\" --compact-mark" }
+        ]
+      }
+    ],
     "UserPromptSubmit": [
       {
         "hooks": [

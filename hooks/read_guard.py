@@ -92,15 +92,31 @@ def estimate_tokens(text):
     return max(1, len(text) // 4)
 
 
-def log_savings(session_id, source, estimated_tokens):
+def log_savings(session_id, source, estimated_tokens, extra=None):
     try:
         path = os.path.join(savings_log_dir(), f"{session_id}.jsonl")
+        rec = {"source": source, "estimated_tokens": estimated_tokens, "ts": time.time()}
+        if extra:
+            rec.update(extra)
         with open(path, "a") as f:
-            f.write(json.dumps({
-                "source": source, "estimated_tokens": estimated_tokens, "ts": time.time(),
-            }) + "\n")
+            f.write(json.dumps(rec) + "\n")
     except Exception:
         pass
+
+
+def _reread_context(records, file_path, matched):
+    """차단 기록에 붙일 계측 필드(2026-12-22, 조사 문서 A1 1단계). 압축이 앞서 읽은 내용을
+    컨텍스트에서 지운 뒤에도 재독을 막는지 세기 위해, 차단의 근거가 된 이전 읽기 시각과
+    그 뒤에 압축 표시(--compact-mark)가 있었는지를 남긴다. 판정은 바꾸지 않는다.
+    read_before_compact: 이전 읽기 뒤 압축이 있었으면 True, 없으면 False, 이전 읽기 시각을
+    모르면(ts 없던 옛 기록) None."""
+    prev_ts = max((r["ts"] for r in matched if isinstance(r.get("ts"), (int, float))),
+                  default=None)
+    compact_ts = [r["ts"] for r in records
+                  if isinstance(r, dict) and r.get("compact_mark")
+                  and isinstance(r.get("ts"), (int, float))]
+    before = None if prev_ts is None else any(t > prev_ts for t in compact_ts)
+    return {"file_path": file_path, "prev_read_ts": prev_ts, "read_before_compact": before}
 
 
 def _line_range(offset, limit, total_lines):
@@ -274,8 +290,12 @@ def main():
 
         # 체크1: 정확히 같은 범위 재독
         if exact_map.get(key) == current_mtime:
+            matched = [r for r in records if isinstance(r, dict) and r.get("file_path") == file_path
+                       and r.get("offset") == offset and r.get("limit") == limit
+                       and r.get("mtime") == current_mtime]
             log_savings(session_id, "read_guard_exact",
-                        estimate_tokens(_slice_for_estimate(file_path, offset, limit)))
+                        estimate_tokens(_slice_for_estimate(file_path, offset, limit)),
+                        _reread_context(records, file_path, matched))
             return deny(
                 f"이미 이 세션에서 정확히 같은 범위를 읽었습니다: {file_path} "
                 f"(offset={offset}, limit={limit}), 그 이후 파일도 변경되지 않았습니다. "
@@ -307,7 +327,8 @@ def main():
                     if (prev_range and prev_range[0] <= cur_range[0] and cur_range[1] <= prev_range[1]
                             and prev_range != cur_range):
                         log_savings(session_id, "read_guard_subset",
-                                    estimate_tokens(_slice_for_estimate(file_path, offset, limit)))
+                                    estimate_tokens(_slice_for_estimate(file_path, offset, limit)),
+                                    _reread_context(records, file_path, [r]))
                         return deny(
                             f"{file_path}의 {cur_range[0]}~{cur_range[1]}줄은 이미 이 세션에서 읽은 "
                             f"{prev_range[0]}~{prev_range[1]}줄 범위에 완전히 포함되며, 그 이후 파일도 "
@@ -324,7 +345,10 @@ def main():
                 n_lines = 0
                 full_text = ""
             if n_lines > large_file_lines:
-                log_savings(session_id, "read_guard_large", estimate_tokens(full_text))
+                matched = [r for r in records if isinstance(r, dict)
+                           and r.get("file_path") == file_path and r.get("mtime") == current_mtime]
+                log_savings(session_id, "read_guard_large", estimate_tokens(full_text),
+                            _reread_context(records, file_path, matched))
                 return deny(
                     f"{file_path}은 {n_lines}줄로 임계값({large_file_lines}줄)을 넘고, "
                     "이 세션에서 이미 읽은 적이 있으며 그 이후 변경되지 않았습니다. "
@@ -364,7 +388,29 @@ def confirm():
     lock_path = acquire_lock(path)
     try:
         append_record(path, {"file_path": file_path, "offset": tool_input.get("offset"),
-                             "limit": tool_input.get("limit"), "mtime": mtime})
+                             "limit": tool_input.get("limit"), "mtime": mtime, "ts": time.time()})
+    except Exception:
+        pass
+    finally:
+        release_lock(lock_path)
+
+
+def compact_mark():
+    """SessionStart(matcher compact) — 압축이 일어난 시각을 읽기 상태 파일에 표시한다.
+    차단 판정에는 쓰지 않고, 차단 기록의 read_before_compact 계산에만 쓴다. fail-open."""
+    try:
+        payload = json.load(sys.stdin)
+        if payload.get("source") not in (None, "compact"):
+            return
+        session_id = payload.get("session_id")
+        if not session_id:
+            return
+        path = state_path(session_id)
+    except Exception:
+        return
+    lock_path = acquire_lock(path)
+    try:
+        append_record(path, {"compact_mark": True, "ts": time.time()})
     except Exception:
         pass
     finally:
@@ -374,5 +420,7 @@ def confirm():
 if __name__ == "__main__":
     if "--confirm" in sys.argv[1:]:
         confirm()
+    elif "--compact-mark" in sys.argv[1:]:
+        compact_mark()
     else:
         main()

@@ -334,6 +334,76 @@ def test_concurrent_identical_reads_deny_all_but_one():
         assert results.count("DENY") == N - 1, results
 
 
+def _compact_mark(session_id="sess-1", data_dir=None, source="compact"):
+    payload = {"session_id": session_id, "hook_event_name": "SessionStart", "source": source}
+    env = dict(os.environ)
+    if data_dir:
+        env["CLAUDE_PLUGIN_DATA"] = data_dir
+    proc = subprocess.run([sys.executable, HOOK, "--compact-mark"], input=json.dumps(payload),
+                          capture_output=True, text=True, env=env, timeout=10)
+    assert proc.returncode == 0, proc.stderr
+    assert proc.stdout.strip() == "", "--compact-mark는 아무것도 출력하지 않아야 함"
+
+
+def _savings(data_dir, session_id):
+    with open(os.path.join(data_dir, "token_savings", f"{session_id}.jsonl")) as fh:
+        return [json.loads(line) for line in fh if line.strip()]
+
+
+def test_deny_log_records_path_and_no_compact():
+    """A1 계측: 차단 기록에 파일 경로·이전 읽기 시각이 남고, 압축이 없었으면 False."""
+    with tempfile.TemporaryDirectory() as data_dir, tempfile.TemporaryDirectory() as work:
+        f = _make_file(work, "small.txt", 10)
+        _call({"file_path": f, "offset": 1, "limit": 5}, session_id="s-a1", data_dir=data_dir)
+        _confirm({"file_path": f, "offset": 1, "limit": 5}, session_id="s-a1", data_dir=data_dir)
+        _call({"file_path": f, "offset": 1, "limit": 5}, session_id="s-a1", data_dir=data_dir)
+        rec = _savings(data_dir, "s-a1")[0]
+        assert rec["file_path"] == f, rec
+        assert isinstance(rec["prev_read_ts"], float), rec
+        assert rec["read_before_compact"] is False, rec
+
+
+def test_deny_log_flags_read_before_compact():
+    """읽기 → 압축 → 같은 범위 재독: 판정은 그대로 차단이고, 기록에 read_before_compact=True."""
+    with tempfile.TemporaryDirectory() as data_dir, tempfile.TemporaryDirectory() as work:
+        f = _make_file(work, "small.txt", 10)
+        _call({"file_path": f}, session_id="s-a1c", data_dir=data_dir)
+        _confirm({"file_path": f}, session_id="s-a1c", data_dir=data_dir)
+        time.sleep(0.01)
+        _compact_mark(session_id="s-a1c", data_dir=data_dir)
+        r = _call({"file_path": f, "offset": 2, "limit": 3}, session_id="s-a1c", data_dir=data_dir)
+        assert r is not None and r["hookSpecificOutput"]["permissionDecision"] == "deny"
+        rec = _savings(data_dir, "s-a1c")[0]
+        assert rec["source"] == "read_guard_subset", rec
+        assert rec["read_before_compact"] is True, rec
+
+
+def test_reread_after_compact_then_fresh_read_is_not_flagged():
+    """압축 뒤 새로 읽은 범위를 다시 읽으면 그 차단은 압축 전 읽기가 아니다."""
+    with tempfile.TemporaryDirectory() as data_dir, tempfile.TemporaryDirectory() as work:
+        f = _make_file(work, "large.txt", 600)
+        _call({"file_path": f, "offset": 0, "limit": 50}, session_id="s-a1f", data_dir=data_dir)
+        time.sleep(0.01)
+        _compact_mark(session_id="s-a1f", data_dir=data_dir)
+        time.sleep(0.01)
+        _call({"file_path": f, "offset": 100, "limit": 50}, session_id="s-a1f", data_dir=data_dir)
+        r = _call({"file_path": f}, session_id="s-a1f", data_dir=data_dir)  # 대형 스코프 없는 재독
+        assert r is not None
+        rec = _savings(data_dir, "s-a1f")[0]
+        assert rec["source"] == "read_guard_large", rec
+        assert rec["read_before_compact"] is False, rec
+
+
+def test_compact_mark_ignores_other_sources_and_keeps_reads():
+    """compact가 아닌 SessionStart는 표시하지 않고, 표시 기록이 있어도 읽기 판정은 그대로다."""
+    with tempfile.TemporaryDirectory() as data_dir, tempfile.TemporaryDirectory() as work:
+        f = _make_file(work, "small.txt", 10)
+        _compact_mark(session_id="s-a1s", data_dir=data_dir, source="startup")
+        assert _call({"file_path": f}, session_id="s-a1s", data_dir=data_dir) is None
+        _compact_mark(session_id="s-a1s", data_dir=data_dir)
+        assert _call({"file_path": f}, session_id="s-a1s", data_dir=data_dir) is not None
+
+
 def main():
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     failed = 0

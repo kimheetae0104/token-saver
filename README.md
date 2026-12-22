@@ -13,13 +13,13 @@ Claude Code용 토큰 효율화 플러그인. 목표는 토큰 최소화가 아�
 나오는 결과물의 품질까지 같이 끌어올리는 것** — 실험에서 정답률·품질 손실 없이 비용만
 6.8~7.6배 줄어든 사례가 실측됐습니다([상태](#상태), 근거는 PROTOCOL.md).
 
-![version](https://img.shields.io/badge/version-0.3.23-blue)
+![version](https://img.shields.io/badge/version-0.3.24-blue)
 ![license](https://img.shields.io/badge/license-MIT-green)
 ![tests](https://img.shields.io/badge/tests-223%2F223_passing-brightgreen)
 ![stage](https://img.shields.io/badge/stage-early_(N%3D6~7_sessions)-yellow)
 ![deps](https://img.shields.io/badge/dependencies-stdlib_only-lightgrey)
 
-> **상태: v0.3.23, 초기 단계** — N=6~7 세션 실측 기반, 제3자 검증 없음, 벤더 주장 없이
+> **상태: v0.3.24, 초기 단계** — N=6~7 세션 실측 기반, 제3자 검증 없음, 벤더 주장 없이
 > 실측만 기록합니다. 자세한 내용은 [상태](#상태) 섹션 참고.
 
 ## 요구사항
@@ -67,7 +67,7 @@ LARGE_FILE_LINES를 500에서 300으로 낮춰줘") 전혀 개입하지 않고 �
 
 ## 상태
 
-현재 v0.3.23, 초기 단계입니다.
+현재 v0.3.24, 초기 단계입니다.
 
 - **N=6~7 세션**으로 보정한 값입니다. 제3자 검증 없음(자체 측정만).
 - `many_agents` 임계값은 outlier 세션 1건을 제외하고 정한 값이라 특히 불안정합니다.
@@ -132,7 +132,9 @@ flowchart TD
   같은 세션에서 정확히 같은 범위를 다시 Read하거나, 이미 읽은 더 넓은 범위의 부분집합을
   재독하거나, 이미 본 대형 파일(기본 500줄↑)을 스코프 없이 통째로 다시 읽으면 차단.
   파일이 그 사이 바뀌었으면(mtime 변경) 항상 허용 — 수정 확인 재독은 안 막음. 이 repo
-  최초로 실제 도구 호출을 deny할 수 있는 훅.
+  최초로 실제 도구 호출을 deny할 수 있는 훅. 압축 뒤에도 차단이 맞는지 재려고, 차단
+  기록에 파일 경로와 "이전 읽기 뒤에 압축이 있었는지"(`read_before_compact`)를 남긴다
+  (압축 시각은 SessionStart `compact` 훅이 표시, 판정은 바꾸지 않음).
 - **출력 트리머** (`grep_trim.py` / `bash_trim.py`, PostToolUse)
   Grep 매치(기본 100줄↑)·Bash 출력(기본 200줄↑)이 과도하면 상위+하위만 남기고 중간을
   생략 — 전체 건수는 항상 명시해 정보 손실 신호를 숨기지 않음.
