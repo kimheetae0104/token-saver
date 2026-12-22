@@ -16,13 +16,13 @@ quality of what you get for that cost**. Experiments have measured cases where c
 dropped 6.8–7.6× with zero loss in correctness or quality ([Status](#status), evidence
 in PROTOCOL.md).
 
-![version](https://img.shields.io/badge/version-0.3.23-blue)
+![version](https://img.shields.io/badge/version-0.3.24-blue)
 ![license](https://img.shields.io/badge/license-MIT-green)
 ![tests](https://img.shields.io/badge/tests-223%2F223_passing-brightgreen)
 ![stage](https://img.shields.io/badge/stage-early_(N%3D6~7_sessions)-yellow)
 ![deps](https://img.shields.io/badge/dependencies-stdlib_only-lightgrey)
 
-> **Status: v0.3.23, early stage** — calibrated on N=6–7 measured sessions, no
+> **Status: v0.3.24, early stage** — calibrated on N=6–7 measured sessions, no
 > third-party validation, no vendor claims — only measured facts get recorded. See
 > [Status](#status) for detail.
 
@@ -73,7 +73,7 @@ trip even when a turn fires several tool calls in parallel — concurrency proof
 
 ## Status
 
-Currently v0.3.23, early stage.
+Currently v0.3.24, early stage.
 
 - Values are calibrated on **N=6–7 sessions**. No third-party validation (self-measured
   only).
@@ -145,7 +145,10 @@ flowchart TD
   subset of a range already read, or re-reading a large file (500+ lines by default)
   in full with no scope. If the file changed in the meantime (mtime changed), always
   allowed — rereading to confirm an edit is never blocked. The first hook in this repo
-  able to actually deny a tool call.
+  able to actually deny a tool call. To measure whether blocking is still right after
+  compaction, each block record keeps the file path and whether a compaction happened
+  after the earlier read (`read_before_compact`; a SessionStart `compact` hook marks the
+  time, and the decision itself is unchanged).
 - **Output trimmers** (`grep_trim.py` / `bash_trim.py`, PostToolUse)
   When Grep matches (100+ lines by default) or Bash output (200+ lines by default) get
   excessive, keeps only the head and tail and elides the middle — the total count is
