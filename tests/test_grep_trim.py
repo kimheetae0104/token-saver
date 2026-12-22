@@ -155,6 +155,19 @@ def test_low_threshold_with_default_head_tail_falls_back_to_original():
         assert resp is None, resp
 
 
+
+def test_real_tool_response_object_is_trimmed_in_same_shape():
+    """실제 Grep 결과 객체(mode·content·filenames·numFiles·numLines 등)의 content만 줄인다."""
+    content = "\n".join(f"f.py:{i}:hit" for i in range(300))
+    obj = {"mode": "content", "numFiles": 0, "filenames": [], "content": content,
+           "numLines": 300, "totalLines": 300}
+    resp = _call(obj, field="tool_response")
+    assert resp is not None, "실제 모양 입력을 줄이지 않음"
+    out = resp["hookSpecificOutput"]["updatedToolOutput"]
+    assert isinstance(out, dict) and set(out) == set(obj), out
+    assert out["mode"] == "content" and "전체 300건" in out["content"]
+    assert len(out["content"]) < len(content)
+
 def main():
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     failed = 0

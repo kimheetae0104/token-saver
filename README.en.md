@@ -16,13 +16,13 @@ quality of what you get for that cost**. Experiments have measured cases where c
 dropped 6.8–7.6× with zero loss in correctness or quality ([Status](#status), evidence
 in PROTOCOL.md).
 
-![version](https://img.shields.io/badge/version-0.3.15-blue)
+![version](https://img.shields.io/badge/version-0.3.23-blue)
 ![license](https://img.shields.io/badge/license-MIT-green)
 ![tests](https://img.shields.io/badge/tests-223%2F223_passing-brightgreen)
 ![stage](https://img.shields.io/badge/stage-early_(N%3D6~7_sessions)-yellow)
 ![deps](https://img.shields.io/badge/dependencies-stdlib_only-lightgrey)
 
-> **Status: v0.3.15, early stage** — calibrated on N=6–7 measured sessions, no
+> **Status: v0.3.23, early stage** — calibrated on N=6–7 measured sessions, no
 > third-party validation, no vendor claims — only measured facts get recorded. See
 > [Status](#status) for detail.
 
@@ -73,7 +73,7 @@ trip even when a turn fires several tool calls in parallel — concurrency proof
 
 ## Status
 
-Currently v0.3.15, early stage.
+Currently v0.3.23, early stage.
 
 - Values are calibrated on **N=6–7 sessions**. No third-party validation (self-measured
   only).

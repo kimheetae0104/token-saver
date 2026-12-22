@@ -5,8 +5,10 @@
 라이브 효율 프록시·낭비 부검(waste autopsy)을 산출한다. stdlib만 사용.
 
 핵심 사실(리서치 확정):
-- 비용 5분면: input×b + cache_write(5m×1.25 | 1h×2) + cache_read×0.1 + output×(5×b).
-  모든 모델에서 배수 일정 → 모델별 base input 단가 하나만 알면 됨.
+- 비용 5분면: input×b + cache_write(5m×1.25 | 1h×2) + cache_read×r + output×(5×b).
+  쓰기·출력 배수는 모든 모델에서 같지만, 캐시 읽기 배수 r은 모델 버전마다 다르다
+  (Opus/Sonnet 5.5·5.6은 0.05, Fable/Mythos 5.1·5.2는 0.025, 나머지 0.1). 그래서 단가는
+  등급이 아니라 (계열, 버전)으로 찾는다 — MODEL_PRICES 참고.
 - 총 입력 = input_tokens + cache_creation_input_tokens + cache_read_input_tokens.
 - 구독 계정이면 $는 실제 청구가 아니라 "동등 API 비용"(참고치).
 
@@ -30,7 +32,7 @@ import re
 import tempfile
 import datetime
 
-# ── config (단가는 2026-08 공식 pricing 기준; 런타임 재확인 권장) ──
+# ── config (단가는 2026-12-22 공식 pricing 기준; 런타임 재확인 권장) ──
 # Claude Code는 프로젝트 경로의 비영숫자 문자를 '-'로 치환해 세션 디렉터리명을 만든다
 # (예: /Volumes/Extreme SSD/worktree/token-saver → -Volumes-Extreme-SSD-worktree-token-saver).
 # 하드코딩하면 프로젝트 폴더 이동 시 조용히 옛 경로를 가리키게 되므로(2026-08-04 실제로 발생:
@@ -47,13 +49,31 @@ def transcript_dir(project_dir=None):
 
 
 TRANSCRIPT_DIR = transcript_dir()  # 하위호환 상수 — print_all() 등 기존 참조부 그대로 동작
-BASE_IN = {           # $/MTok, base input. 파생: out=5x, w5m=1.25x, w1h=2x, read=0.1x
-    "opus": 5.0,
-    "sonnet": 2.0,    # Sonnet 5 도입가; 2026-09-01부터 3.0
-    "haiku": 1.0,
-    "fable": 10.0,
+# 계열별 기본값 = 현재 판매 중인 최신 버전 단가($/MTok base input). MODEL_PRICES에 없는
+# 버전(새로 나온 버전 등)은 이 값으로 계산한다. 키 순서가 AVAILABLE_TIERS가 된다.
+BASE_IN = {
+    "opus": 4.0,      # Opus 5.6/5.5
+    "sonnet": 2.0,    # Sonnet 5.6/5.5/5 — 2026-09-01 인상(3.0) 예정은 취소됨(공식 pricing 각주 3)
+    "haiku": 0.10,    # Haiku 5.5, 프롬프트 10만 토큰 이하
+    "fable": 8.0,     # Fable 5.2
 }
-DEFAULT_BASE = 5.0
+DEFAULT_BASE = 4.0    # 모델 이름을 모르면 현재 Opus 단가로
+# (계열, 주버전, 부버전) → (base input $/MTok, 캐시 읽기 배수). 출처:
+# https://platform.claude.com/docs/en/about-claude/pricing (2026-12-22 확인).
+# 쓰기 5m=1.25x, 1h=2x, 출력=5x는 표의 모든 행에서 같아 따로 두지 않는다.
+MODEL_PRICES = {
+    ("fable", 5, 2): (8.0, 0.025), ("fable", 5, 1): (10.0, 0.025), ("fable", 5, 0): (10.0, 0.1),
+    ("opus", 5, 6): (4.0, 0.05), ("opus", 5, 5): (4.0, 0.05), ("opus", 5, 0): (5.0, 0.1),
+    ("opus", 4, 8): (5.0, 0.1), ("opus", 4, 7): (5.0, 0.1), ("opus", 4, 6): (5.0, 0.1),
+    ("opus", 4, 5): (5.0, 0.1), ("opus", 4, 1): (15.0, 0.1), ("opus", 4, 0): (15.0, 0.1),
+    ("sonnet", 5, 6): (2.0, 0.05), ("sonnet", 5, 5): (2.0, 0.05), ("sonnet", 5, 0): (2.0, 0.1),
+    ("sonnet", 4, 6): (3.0, 0.1), ("sonnet", 4, 5): (3.0, 0.1), ("sonnet", 4, 0): (3.0, 0.1),
+    ("haiku", 5, 5): (0.10, 0.1), ("haiku", 4, 5): (1.0, 0.1),
+}
+FAMILY_READ_MULT = {"opus": 0.05, "sonnet": 0.05, "haiku": 0.1, "fable": 0.025}
+# Haiku 5.5는 요청 하나의 프롬프트(입력+캐시 읽기+캐시 쓰기)가 10만 토큰을 넘으면 그 요청
+# 전체가 5배 단가($0.50)로 매겨진다(공식 pricing "Long context pricing").
+LONG_CONTEXT = {("haiku", 5, 5): (100_000, 0.50)}
 ACCOUNT = "subscription"   # "subscription" → $는 "동등 API 비용" 참고치
 # 2026-08-04 2차 재보정. N=6(세션 5개 유지+1개 추가, turns 84~231). 근거:
 # read_thrash(0/0/0.11/0.33/0.50/0.67)·correction(전부 ~0)·verbosity(809~2743)·
@@ -103,21 +123,51 @@ T0_OCK = 10_000      # OckScore 기준 토큰
 
 
 # ── 단가 ──
+_MODEL_RE = re.compile(r"(fable|mythos|opus|sonnet|haiku)-(\d+)(?:-(\d{1,2})(?!\d))?")
+
+
+def _model_key(model):
+    """모델 ID → (계열, 주, 부). 'claude-opus-5-5', 'us.anthropic.claude-sonnet-5-6[1m]',
+    날짜가 붙은 'claude-opus-4-20250514'(부버전 없음=0)를 모두 받는다. Mythos는 같은 모델인
+    Fable로 친다(공식 문서: Mythos 5.2 = Fable 5.2). 못 읽으면 None."""
+    m = _MODEL_RE.search((model or "").lower())
+    if not m:
+        return None
+    family = "fable" if m.group(1) == "mythos" else m.group(1)
+    return (family, int(m.group(2)), int(m.group(3) or 0))
+
+
 def tier_of(model):
-    m = (model or "").lower()
+    m = (model or "").lower().replace("mythos", "fable")
     for k in BASE_IN:
         if k in m:
             return k
     return None
 
 
+def price_of(model, prompt_tokens=0):
+    """(base input $/MTok, 캐시 읽기 배수). prompt_tokens는 Haiku 5.5 긴 프롬프트 단가용."""
+    key = _model_key(model)
+    if key in MODEL_PRICES:
+        base, read = MODEL_PRICES[key]
+        limit = LONG_CONTEXT.get(key)
+        if limit and prompt_tokens > limit[0]:
+            base = limit[1]
+        return base, read
+    tier = tier_of(model)
+    if tier:
+        return BASE_IN[tier], FAMILY_READ_MULT[tier]
+    return DEFAULT_BASE, FAMILY_READ_MULT["opus"]
+
+
 def base_price(model):
-    return BASE_IN.get(tier_of(model), DEFAULT_BASE)
+    return price_of(model)[0]
 
 
 def record_cost(u, model):
     """5분면 비용($). u = message.usage dict."""
-    b = base_price(model) / 1e6
+    base, read_mult = price_of(model, total_input(u))
+    b = base / 1e6
     cc = u.get("cache_creation") or {}
     w5 = cc.get("ephemeral_5m_input_tokens", 0)
     w1 = cc.get("ephemeral_1h_input_tokens", 0)
@@ -126,7 +176,7 @@ def record_cost(u, model):
     return (u.get("input_tokens", 0) * b
             + w5 * b * 1.25
             + w1 * b * 2.0
-            + u.get("cache_read_input_tokens", 0) * b * 0.1
+            + u.get("cache_read_input_tokens", 0) * b * read_mult
             + u.get("output_tokens", 0) * b * 5)
 
 
@@ -480,10 +530,10 @@ def aggregate(sess):
         c = record_cost(u, a["model"])
         tot["cost"] += c
         # 캐시 절감액: cache_read 토큰이 캐시 미스였다면(=fresh input 단가) 들었을 비용 대비
-        # 실제로 낸 비용(0.1x)의 차액 = read_tokens × b × (1 - 0.1). 실측 usage 그대로 재계산한
-        # 값이라 지어낸 수치 아님(CLAUDE.md 북극성).
-        b = base_price(a["model"]) / 1e6
-        tot["cache_savings"] += u.get("cache_read_input_tokens", 0) * b * 0.9
+        # 실제로 낸 비용(읽기 배수 r)의 차액 = read_tokens × b × (1 - r). 실측 usage 그대로
+        # 재계산한 값이라 지어낸 수치 아님(CLAUDE.md 북극성).
+        base, read_mult = price_of(a["model"], total_input(u))
+        tot["cache_savings"] += u.get("cache_read_input_tokens", 0) * base / 1e6 * (1 - read_mult)
         per_turn.append({"total_input": total_input(u),
                          "output": u.get("output_tokens", 0), "cost": c,
                          "ts": a.get("ts")})
